@@ -1,0 +1,147 @@
+MOVIE FILENAME CONTRACT
+Proposed design for movie_pipeline.pyi  |  9 December 2026
+
+1. From an inventory row to a reviewed operation
+
+scan_directory records a source-relative path, byte count and modification
+time. parse_movie_name examines that path and sibling entries offline. It
+returns evidence even when the name is inconclusive. resolve_movie is the
+only naming step that needs a catalog. resolve_variant interprets the cut,
+encode or split-part clues. render_movie_path produces a relative path.
+
+propose_changes groups each movie with its companions, detects collisions
+across the entire inventory and records the suggested operation. A file
+already at its target gets Keep. An unresolved identity or variant gets a
+review issue and no executable destination. Unknown files stay visible.
+
+check_health is an optional branch after scan_directory. Findings attach
+to a file ID and do not change title matching or authorize a move. Findings
+can support a suggestion to move a file to a configured recovery root.
+
+export_workbook writes the proposal with Pending decisions. import_decisions
+checks row IDs and immutable fields against the saved original plan. A user
+may correct the proposed path or action. preview_changes validates approved
+rows, including corrected paths and companion decisions. Only apply_changes
+writes media paths. It rechecks sources and destinations, refuses blockers
+and writes a journal for verification, resume and reverse planning.
+
+2. Grammar for generated paths
+
+The following is the organizer's canonical output. Quoted characters are
+literals. Square brackets mean optional and angle brackets denote fields.
+
+  folder = <title> " (" <year> ")" [id_tag] [edition_tag]
+  video  = folder [" - " <version>] [" - pt" <part>] "." <extension>
+  path   = folder "/" video
+  id_tag = " {imdb-tt" <digits> "}" | " {tmdb-" <digits> "}"
+  edition_tag = " {edition-" <edition> "}"
+  subtitle = <video stem> ["." <language>] ["." <flag>] "." <subtitle ext>
+
+Use the catalog display title, including meaningful punctuation and case.
+Year is the confirmed four-digit release year. Emit at most one verified ID
+according to NamingPolicy. Emit the same tags in folder and filename. Edition
+is a named cut, up to 32 characters per Plex. Version is a confirmed encode
+label such as 1080p or 3D HSBS. Part is a positive integer. Plex stacking
+supports up to eight parts of the same format; flag missing or mixed parts
+for review. Preserve the media extension. Never change the container type
+by editing its suffix. A plus sign is ordinary title text.
+
+On a Windows or SMB target, replace a title colon with " - ", normalize
+repeated whitespace and sanitize invalid characters per component. Check
+reserved device names, trailing spaces or dots, and target path length.
+Repeat the collision check after sanitation and case folding. The returned
+path uses logical separators; the executor maps it beneath the selected
+library root. Reject absolute paths and parent traversal in workbook edits.
+
+3. Recognition order for incoming names
+
+1  Classify the file. Peel only its last extension, case-insensitively.
+   An SRT is a companion. Recognized extras folders and standalone sample
+   markers are evidence for an extra. The word "sample" inside a movie
+   title is insufficient. Route episode patterns such as S02E04 away from
+   the movie matcher. Ambiguous role means review, never automatic cleanup.
+
+2  Parse structured syntax first. Match a complete title/year stem and
+   anchored suffixes. Accept recognized ID and edition tags in either
+   order. Recognize Plex split aliases cd, disc, disk, dvd, part and pt
+   with a numeric suffix in split-file context. Accept legacy "(tt...)"
+   as an ID clue. Flag malformed, repeated or conflicting tags. Preserve
+   unrecognized braces and bracketed text for review.
+
+3  For release names, make a separate lookup string from the original.
+   Read bounded technical tokens near the tail, e.g. 1080p, BluRay, x264,
+   HSBS. Interpret dots and underscores as candidate separators. Preserve
+   the raw stem for comparison. Do not globally strip punctuation, hyphens,
+   non-English letters or words such as "Extended". Known release-group
+   names may be removed from the lookup tail only. Unknown tokens survive
+   in unparsed. Technical markers alone never identify a film.
+
+4  Generate year candidates from standalone four-digit tokens. Prefer an
+   explicit "(YYYY)" paired with a nonempty title, then a year immediately
+   before the release suffix. A lone four-digit title stays a title. Test
+   competing splits against the catalog. For "Blade.Runner.2049.2017",
+   the title candidate includes 2049 and the release-year clue is 2017.
+
+5  Parse the nearest movie-specific folder independently. A flat library
+   can rely on the filename alone. A shared trilogy or franchise folder
+   cannot supply one identity to all children. In a dedicated folder,
+   stronger folder evidence may identify an abbreviated release filename.
+   Record each clue's origin. Disagreement is a review reason.
+
+6  Resolve explicit IDs first and compare their records with other clues.
+   Otherwise query by title and plausible year, and retain alternate hits.
+   A unique compatible movie record can yield a proposal. An ID/title
+   contradiction, remake ambiguity, year disagreement, catalog outage or
+   multiple plausible candidates produces a review row with a reason.
+   Silent operation never turns ambiguity into approval.
+
+7  Distinguish edition from version and part. "Director's Cut" is an
+   edition clue; 720p and 1080p distinguish versions. An installment
+   called "Part 2" keeps those words in its title. Only treat CD1/CD2 as
+   split files when the markers and group agree on the underlying film.
+   Parse subtitle language and forced/SDH markers after association.
+   Match exact stems first. Multiple possible owners or two sidecars
+   mapping to one target require review. Keep IDX/SUB pairs together.
+
+4. Cases to settle before implementing the parser
+
+Input or sibling group                         Expected proposal or finding
+---------------------------------------------  ----------------------------
+Contact.1997.1080p.BluRay.x264.mkv             Contact (1997)/Contact (1997).mkv
+1917.2019.1080p.mkv                            Preserve title 1917 and year 2019.
+WALL-E (2008).mp4                              Preserve hyphen and catalog case.
+Movie (2012) {edition-Extended} {tmdb-123}     Parse both tags; verify ID before emitting.
+Breaking Dawn Part 2 (2012).mkv                Resolve the installment; no split suffix.
+Valentine's Day (2010) - CD1.avi and CD2.avi   One folder; stems end in - pt1 and - pt2.
+Whiplash.2014.720p.mp4 and .1080p.mp4          Preserve both with distinct version suffixes.
+Blow (2001) mp4.mp4 and Blow (2001).mp4        Same target risk; inspect streams or review.
+Movie.en.forced.srt in a mixed folder          Associate only with an unambiguous movie.
+Legally Blonde 2 (2001)/...2003...mp4          Surface the year conflict with both sources.
+The Jungle Book.avi                            Retain candidate releases until resolved.
+Already canonical output                       Same policy and catalog record yield Keep.
+
+Examples abbreviate sibling basenames. The first example assumes a single
+encode and a confirmed catalog match. Version labels should remain stable
+when already present. File size alone cannot establish resolution, identity,
+or byte equality. Re-importing or sorting a workbook must preserve row IDs.
+
+5. Integration with the existing dev branch
+
+Replace the responsibilities of clean_movie_title with structured parsing.
+Its split('._-') treats three characters as one literal delimiter, and its
+ASCII-only cleanup and title casing discard meaningful evidence. The current
+format_movie_filename emits a parenthesized IMDb ID and the directory uses a
+different stem. Consolidate those two formatters behind the same grammar.
+Adapt request_movie_data behind Catalog for title/year and exact-ID lookup;
+move interactive prompts into workbook review. Keep the existing organizer
+as a facade during migration. Reconcile run.py's class and method names
+with the implementation before wiring any new execution path.
+
+First implementation slice: parsing, variant resolution and rendering with
+fixture-based acceptance cases above. Then add catalog reconciliation and
+whole-inventory collision detection. Workbook execution and the health-check
+branch can consume the same typed plan once the naming contract is stable.
+
+Plex reference
+https://support.plex.tv/articles/naming-and-organizing-your-movie-media-files/
+https://support.plex.tv/articles/200381043-multi-version-movies/
