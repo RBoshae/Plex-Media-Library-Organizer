@@ -59,3 +59,10 @@ python -m pytest -q
 ```
 
 Movie tests mock OMDb metadata and do not require an API key or network access.
+
+## Planned movie pipeline
+
+The typed pipeline scaffold lives in `core/` and `video/`. The new workflow
+is not wired to the CLI yet; unimplemented stages raise NotImplementedError.
+See [design](docs/movie-pipeline/Movie-pipeline.md) and
+[implementation tickets](docs/backlog.md). The existing CLI remains unchanged.
