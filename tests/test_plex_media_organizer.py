@@ -9,15 +9,26 @@ src_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '../src'))
 sys.path.append(src_dir)
 
 from plex_media_organizer import PlexMovieOrganizer 
-from keys import OMDB_API_KEY
+
 
 @pytest.fixture(scope='module')
 def api_key():
-    return OMDB_API_KEY
+    return "test-key"
 
-@pytest.fixture(scope='module')
-def plex_movie_organizer(api_key):
-    return PlexMovieOrganizer(api_key=api_key)
+@pytest.fixture
+def plex_movie_organizer(api_key, monkeypatch):
+    organizer = PlexMovieOrganizer(api_key=api_key)
+    data = {
+        "Avengers Endgame": ("Avengers: Endgame", "2019", "tt4154796"),
+        "Inception": ("Inception", "2010", "tt1375666"),
+        "Interstellar": ("Interstellar", "2014", "tt0816692"),
+        "Toy Story": ("Toy Story", "1995", "tt0114709"),
+    }
+    def request(title, year=None):
+        name, release, identifier = data[title]
+        return {"Title": name, "Year": release, "imdbID": identifier, "Response": "True"}
+    monkeypatch.setattr(organizer, "request_movie_data", request)
+    return organizer
 
 
 @pytest.fixture

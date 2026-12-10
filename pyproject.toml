@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "digital-media-organizer"
+version = "0.1.0"
+description = "An extensible organizer for personal media libraries"
+requires-python = ">=3.9"
+dependencies = ["requests>=2.31"]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+dmo = "digital_media_organizer.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+py-modules = ["plex_media_organizer"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
